@@ -2845,7 +2845,12 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
             wait(lambda:event_marker_count('UI_TEST_RECOVERY_MODAL_BOUNDS')>
                      recovery_modal_count,
                  'Tab and Return activate the File menu Recovery Manager entry')
+            escape_dismiss_count=event_marker_count('UI_TEST_ESCAPE_DISMISSED')
             key('Escape')
+            wait(lambda:event_marker_count('UI_TEST_ESCAPE_DISMISSED')>
+                     escape_dismiss_count
+                 and event_marker('UI_TEST_ESCAPE_DISMISSED')=='recovery-manager',
+                 'Escape dismisses Recovery Manager without closing the document window')
             assert process.poll() is None, 'Escape from Recovery Manager must leave the application open'
 
             resize_window(window,1280,800)

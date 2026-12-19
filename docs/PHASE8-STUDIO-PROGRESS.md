@@ -3806,6 +3806,11 @@ End/Return did not activate the Recovery Manager action.
 The test now waits for the real button's keyboard-focus response after Tab and
 activates it with Return; this keeps the keyboard assertion explicit instead of
 assuming End selects a menu item. The corrected hosted workflow is pending.
+That run then verified Tab/Return opened Recovery Manager but exposed a real
+Escape defect: the shell closed the window instead of dismissing the modal. The
+Escape path now closes Recovery Manager first, and the smoke checks both the
+modal-dismissal marker and that the application remains open. This last
+correction is awaiting exact-head hosted validation.
 
 On Rust 1.90, local formatting, strict workspace Clippy, full locked workspace
 tests with `RPL_REQUIRE_GPU=1`, debug and release workspace builds, and the 20

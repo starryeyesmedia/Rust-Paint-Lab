@@ -8835,6 +8835,14 @@ impl Studio {
             }
             return true;
         }
+        if self.recovery_manager {
+            self.recovery_manager = false;
+            self.recovery_manager_from_home = false;
+            if self.test_path_dialog {
+                crate::studio_log!("UI_TEST_ESCAPE_DISMISSED: recovery-manager");
+            }
+            return true;
+        }
         if self.edit_pointer.take().is_some() {
             self.edit_mapping = None;
             self.edit_points.clear();
