@@ -3801,7 +3801,11 @@ The first exact-head hosted run also exposed a stale File-menu smoke coordinate:
 the narrow-layout chrome gutter moved the real menu label while the test kept
 clicking its former fixed point. The smoke now reads the live File-label bounds,
 holds a real XTest click there, and retains the full-menu and Recovery Manager
-keyboard assertions. The corrected hosted workflow is pending.
+keyboard assertions. The next source-head run opened and scrolled the menu, but
+End/Return did not activate the Recovery Manager action.
+The test now waits for the real button's keyboard-focus response after Tab and
+activates it with Return; this keeps the keyboard assertion explicit instead of
+assuming End selects a menu item. The corrected hosted workflow is pending.
 
 On Rust 1.90, local formatting, strict workspace Clippy, full locked workspace
 tests with `RPL_REQUIRE_GPU=1`, debug and release workspace builds, and the 20

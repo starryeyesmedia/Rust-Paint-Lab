@@ -9198,6 +9198,12 @@ impl Studio {
                             let recovery = ui.button("Recovery manager…");
                             if self.test_path_dialog {
                                 let rect = recovery.rect;
+                                if recovery.has_focus() {
+                                    crate::studio_log!(
+                                        "UI_TEST_RECOVERY_MENU_ITEM_FOCUSED: {:.1} {:.1} {:.1} {:.1}",
+                                        rect.left(), rect.top(), rect.width(), rect.height()
+                                    );
+                                }
                                 let marker = [
                                     (rect.left() * 100.0).round() as i32,
                                     (rect.top() * 100.0).round() as i32,

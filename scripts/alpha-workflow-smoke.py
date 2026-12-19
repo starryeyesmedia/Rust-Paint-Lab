@@ -2832,12 +2832,19 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
                 f'compact File-menu bottom entry must scroll fully into view: {menu_bottom}'
             capture_window(window,'file-menu-compact-150')
             recovery_modal_count=event_marker_count('UI_TEST_RECOVERY_MODAL_BOUNDS')
-            key('End')
-            time.sleep(0.08)
+            recovery_focus_count=event_marker_count(
+                'UI_TEST_RECOVERY_MENU_ITEM_FOCUSED')
+            for _ in range(24):
+                if event_marker_count('UI_TEST_RECOVERY_MENU_ITEM_FOCUSED')>recovery_focus_count:
+                    break
+                key('Tab')
+                time.sleep(0.06)
+            assert event_marker_count('UI_TEST_RECOVERY_MENU_ITEM_FOCUSED')>recovery_focus_count, \
+                'Tab must move keyboard focus to the scrolled Recovery Manager menu item'
             key('Return')
             wait(lambda:event_marker_count('UI_TEST_RECOVERY_MODAL_BOUNDS')>
                      recovery_modal_count,
-                 'End and Return reach the File menu Recovery Manager entry')
+                 'Tab and Return activate the File menu Recovery Manager entry')
             key('Escape')
             assert process.poll() is None, 'Escape from Recovery Manager must leave the application open'
 
