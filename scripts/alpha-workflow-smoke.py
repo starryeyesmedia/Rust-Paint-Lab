@@ -3264,10 +3264,22 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
                                  'the selected layer starts with a cached transparent thumbnail')
             assert empty_thumbnail[1]==0 and empty_thumbnail[2]==0, f'new layer should begin transparent, got {empty_thumbnail}'
             print(f'UI_TEST_LAYER_THUMBNAIL_BASELINE: {populated_layer_id} {empty_thumbnail[0]:016x} {empty_thumbnail[1]} {empty_thumbnail[2]}',flush=True)
+            brush_target=ensure_direct_tool_visible('Brush')
+            tool_selection_count=event_line_count('UI_TEST_TOOL_SELECTION: ')
+            click_and_hold_scaled_rect(brush_target)
+            wait(lambda: event_line_count('UI_TEST_TOOL_SELECTION: ')>tool_selection_count
+                 and event_marker('UI_TEST_TOOL_SELECTION')=='Brush',
+                 'the actual Brush tool is selected before the selected-layer stroke')
+            canvas=wait(canvas_mapping_marker,
+                        'the selected-layer Brush test has a live canvas mapping')
+            canvas_width=canvas[2]-canvas[0]
+            canvas_height=canvas[3]-canvas[1]
+            paint_start=(canvas[0]+canvas_width*0.45,canvas[1]+canvas_height*0.20)
+            paint_end=(canvas[0]+canvas_width*0.66,canvas[1]+canvas_height*0.36)
             paint_start_count=sum(line.startswith('UI_TEST_MOUSE_STROKE_STARTED: ')
                                   for line in application_log_lines())
             paint_commit_count=event_marker_count('UI_TEST_MOUSE_STROKE_COMMITTED')
-            key('b');drag_at(460,250,550,330)
+            drag_at(*paint_start,*paint_end)
             wait(lambda: sum(line.startswith('UI_TEST_MOUSE_STROKE_STARTED: ')
                              for line in application_log_lines())>paint_start_count,
                  'painting on the selected layer uses the ordinary input pipeline')
