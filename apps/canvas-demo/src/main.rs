@@ -597,9 +597,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             if blocked {
                 if test_mouse_trace_enabled() {
-                    canvas_demo::studio_log!(
-                        "UI_TEST_MOUSE_TRACE_WINDOW_BLOCKED: event={event:?}"
-                    );
+                    canvas_demo::studio_log!("UI_TEST_MOUSE_TRACE_WINDOW_BLOCKED: event={event:?}");
                 }
                 self.mouse(MouseEvent::Interrupted);
                 return;
