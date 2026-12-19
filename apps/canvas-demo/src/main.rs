@@ -811,13 +811,18 @@ impl ApplicationHandler<AppEvent> for App {
                             self.reset_replay_clock();
                         }
                         PhysicalKey::Code(KeyCode::Tab) => {
-                            let mode = if self.session.mode() == Mode::Live {
-                                Mode::Replay
-                            } else {
-                                Mode::Live
-                            };
-                            self.session.set_mode(mode, self.time_ms());
-                            self.reset_replay_clock();
+                            // Tab belongs to keyboard focus navigation in the
+                            // integrated Studio. Keep the legacy replay-mode
+                            // toggle only in the standalone demo shell.
+                            if !self.alpha {
+                                let mode = if self.session.mode() == Mode::Live {
+                                    Mode::Replay
+                                } else {
+                                    Mode::Live
+                                };
+                                self.session.set_mode(mode, self.time_ms());
+                                self.reset_replay_clock();
+                            }
                         }
                         PhysicalKey::Code(KeyCode::KeyC) => {
                             self.session.clear_live(self.time_ms());
