@@ -466,6 +466,12 @@ pub fn action_button(
             .selected(selected)
             .min_size(size.into()),
     );
+    // Keep pointer activation usable as the start of keyboard interaction.
+    // In particular, the history controls should remain directly activatable
+    // with Enter after a user clicks Undo or Redo.
+    if response.clicked() {
+        response.request_focus();
+    }
     let accessible_name = accessible_label(name, shortcut);
     let enabled = ui.is_enabled() && enabled;
     response.widget_info(|| {
@@ -652,6 +658,85 @@ mod tests {
         assert_eq!(accessible_label("Smudge", Some("S")), "Smudge (S)");
         assert_eq!(accessible_label("Eraser", None), "Eraser");
         assert_eq!(accessible_label("Undo", Some("Ctrl+Z")), "Undo (Ctrl+Z)");
+    }
+
+    #[test]
+    fn pointer_activated_action_button_keeps_keyboard_focus() {
+        let context = egui::Context::default();
+        let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0));
+        let input = |events| egui::RawInput {
+            screen_rect: Some(screen_rect),
+            events,
+            ..Default::default()
+        };
+        let mut button_rect = egui::Rect::NOTHING;
+        let mut button_id = egui::Id::NULL;
+        let draw_button = |context: &egui::Context,
+                           button_rect: &mut egui::Rect,
+                           button_id: &mut egui::Id,
+                           clicked: &mut bool| {
+            egui::CentralPanel::default().show(context, |ui| {
+                let response = action_button(
+                    ui,
+                    Icon::Undo,
+                    "Undo",
+                    Some("Ctrl+Z"),
+                    false,
+                    true,
+                    [44.0, 44.0],
+                );
+                *button_rect = response.rect;
+                *button_id = response.id;
+                *clicked = response.clicked();
+            });
+        };
+
+        let mut clicked = false;
+        let _ = context.run(input(Vec::new()), |context| {
+            draw_button(context, &mut button_rect, &mut button_id, &mut clicked);
+        });
+
+        let point = button_rect.center();
+        let pointer_down = vec![
+            egui::Event::PointerMoved(point),
+            egui::Event::PointerButton {
+                pos: point,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        let _ = context.run(input(pointer_down), |context| {
+            draw_button(context, &mut button_rect, &mut button_id, &mut clicked);
+        });
+        let pointer_up = vec![egui::Event::PointerButton {
+            pos: point,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        let _ = context.run(input(pointer_up), |context| {
+            draw_button(context, &mut button_rect, &mut button_id, &mut clicked);
+        });
+
+        assert!(clicked, "pointer release activates the Undo button");
+        assert_eq!(
+            context.memory(|memory| memory.focused()),
+            Some(button_id),
+            "pointer activation leaves the action button focused"
+        );
+
+        let enter = vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: Some(egui::Key::Enter),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        let _ = context.run(input(enter), |context| {
+            draw_button(context, &mut button_rect, &mut button_id, &mut clicked);
+        });
+        assert!(clicked, "Enter activates the pointer-focused Undo button");
     }
 
     #[test]
