@@ -2339,8 +2339,10 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
     executable=Path(__file__).resolve().parent.parent/'target/debug/canvas-demo'
     window_token=f'RPL_UI_TEST_WINDOW_{directory.name}'
     os.environ['RPL_UI_TEST_WINDOW_TOKEN']=window_token
+    mouse_trace_file=directory/'selected-layer-mouse.trace'
     env={**os.environ,'XDG_STATE_HOME':str(directory/'state'),'RPL_TEST_PATH_DIALOG':'1',
-         'RPL_TEST_DOCUMENT_NAME':'artwork','RPL_UI_TEST_WINDOW_TOKEN':window_token}
+         'RPL_TEST_DOCUMENT_NAME':'artwork','RPL_UI_TEST_WINDOW_TOKEN':window_token,
+         'RPL_TEST_MOUSE_TRACE_FILE':str(mouse_trace_file)}
     # Load a persisted, colorful reference-board illustration. The magenta
     # sentinel at its first pixel must never leak into exported artwork.
     reference=directory/'reference.png'
@@ -3260,6 +3262,9 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
                     layer_front_row_id()),
                 'the newly created top layer becomes the settled selection',
             )
+            selected_layer_id=native_state(project)['selected']
+            assert selected_layer_id==populated_layer_id, \\
+                f'front layer {populated_layer_id} must also be the document-selected paint target; selected={selected_layer_id}'
             empty_thumbnail=wait(lambda: layer_thumbnail_update(populated_layer_id),
                                  'the selected layer starts with a cached transparent thumbnail')
             assert empty_thumbnail[1]==0 and empty_thumbnail[2]==0, f'new layer should begin transparent, got {empty_thumbnail}'
@@ -3276,13 +3281,29 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
             canvas_height=canvas[3]-canvas[1]
             paint_start=(canvas[0]+canvas_width*0.45,canvas[1]+canvas_height*0.20)
             paint_end=(canvas[0]+canvas_width*0.66,canvas[1]+canvas_height*0.36)
+            print(f'UI_TEST_SELECTED_LAYER_MOUSE_TARGET: layer={populated_layer_id} tool=Brush '
+                  f'canvas={canvas!r} start={paint_start!r} end={paint_end!r} '
+                  f'window={window_size(window)!r}',flush=True)
             paint_start_count=sum(line.startswith('UI_TEST_MOUSE_STROKE_STARTED: ')
                                   for line in application_log_lines())
             paint_commit_count=event_marker_count('UI_TEST_MOUSE_STROKE_COMMITTED')
-            drag_at(*paint_start,*paint_end)
-            wait(lambda: sum(line.startswith('UI_TEST_MOUSE_STROKE_STARTED: ')
-                             for line in application_log_lines())>paint_start_count,
-                 'painting on the selected layer uses the ordinary input pipeline')
+            mouse_trace_file.touch()
+            try:
+                drag_at(*paint_start,*paint_end)
+                wait(lambda: sum(line.startswith('UI_TEST_MOUSE_STROKE_STARTED: ')
+                                 for line in application_log_lines())>paint_start_count,
+                     'painting on the selected layer uses the ordinary input pipeline')
+            except AssertionError as error:
+                trace_lines=[line for line in application_log_lines()
+                             if line.startswith(('UI_TEST_MOUSE_TRACE:',
+                                                 'UI_TEST_MOUSE_TRACE_'))]
+                raise AssertionError(
+                    f'{error}; selected={native_state(project)["selected"]}; '
+                    f'canvas={canvas!r}; start={paint_start!r}; end={paint_end!r}; '
+                    f'mouse trace={trace_lines[-24:]!r}'
+                ) from error
+            finally:
+                mouse_trace_file.unlink(missing_ok=True)
             wait(lambda: event_marker_count('UI_TEST_MOUSE_STROKE_COMMITTED')>paint_commit_count,
                  'the selected-layer brush transaction commits before thumbnail validation')
             try:
