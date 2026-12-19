@@ -3263,7 +3263,7 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
                 'the newly created top layer becomes the settled selection',
             )
             selected_layer_id=native_state(project)['selected']
-            assert selected_layer_id==populated_layer_id, \\
+            assert selected_layer_id==populated_layer_id, \
                 f'front layer {populated_layer_id} must also be the document-selected paint target; selected={selected_layer_id}'
             empty_thumbnail=wait(lambda: layer_thumbnail_update(populated_layer_id),
                                  'the selected layer starts with a cached transparent thumbnail')
