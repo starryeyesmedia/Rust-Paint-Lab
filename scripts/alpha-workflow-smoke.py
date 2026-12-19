@@ -1004,6 +1004,45 @@ def set_interface_scale(window, prefs, scale):
         click_at((view[0]+view[2]/2)*view[4],(view[1]+view[3]/2)*view[4])
         time.sleep(0.15)
 
+def restore_interface_scale_by_keyboard(prefs, scale):
+    """Return to a verified scale through the real focused slider control.
+
+    The compact File-menu/Recovery Manager workflow leaves pointer calibration
+    unreliable on some X11 frames after the modal closes. Focus the slider at
+    its current handle, then use its supported arrow-key adjustment and verify
+    each persisted value. This keeps the scale transition under test without
+    deriving another click position from a layout that just changed.
+    """
+    current=interface_scale_value(prefs)
+    if abs(current-scale)<0.005:
+        return
+    ensure_view_menu_open()
+    slider=wait(interface_scale_slider_bounds,
+                'View exposes the real Interface size slider for keyboard reset')
+    pointer=pointer_for_fraction(slider,fraction_for_scale(current))
+    click_at(*pointer)
+    time.sleep(0.1)
+    previous=interface_scale_value(prefs)
+    samples=[]
+    for _ in range(160):
+        if abs(previous-scale)<0.005:
+            break
+        key('Left' if previous>scale else 'Right')
+        changed=wait(
+            lambda: (value if abs(value-previous)>1e-6 else None)
+            if (value:=interface_scale_value(prefs)) is not None else None,
+            'focused Interface size slider responds to an arrow key',
+            seconds=1.0,
+        )
+        samples.append(changed)
+        previous=changed
+    final_value=interface_scale_value(prefs)
+    assert abs(final_value-scale)<0.005, (
+        f'Interface size keyboard adjustment should reach {scale:.3f}; '
+        f'persisted {final_value:.3f}; samples={samples[-12:]!r}; slider={slider!r}')
+    trace('interface-scale-keyboard-final','target',scale,'persisted',final_value,
+          'samples',samples)
+
 def palette_chrome_clearance():
     lines=[line for line in application_log_lines()
            if line.startswith('UI_TEST_PALETTE_CHROME_CLEARANCE: ')]
@@ -2854,7 +2893,7 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
             assert process.poll() is None, 'Escape from Recovery Manager must leave the application open'
 
             resize_window(window,1280,800)
-            set_interface_scale(window,prefs,1.0)
+            restore_interface_scale_by_keyboard(prefs,1.0)
             resize_window(window,1280,800)
             target=wait(lambda:toolbar_direct_bounds('Brush'),'Brush control is reachable after layout reset')
             before=event_line_count('UI_TEST_TOOL_SELECTION: ')
