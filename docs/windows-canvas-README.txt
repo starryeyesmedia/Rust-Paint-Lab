@@ -59,3 +59,21 @@ shows the window only after GPU and UI initialization succeeds. A startup failur
 closes the hidden window and reports the error in a BitchPixel dialog and log. See
 docs/windows-startup-smoke.md for what the automated Windows launch check verifies
 and its hosted-runner limitations.
+
+Integration build provenance
+
+This portable package belongs to the combined development candidate in PR #22,
+based on main at 1559122943e8b6e9123b653a555f72e7a894d3e6. It includes these
+reviewed dependency heads:
+
+- PR #9: 29880bdc0f5e0ec02f89a2a56edbf27fff481abc
+- PR #13: 862ac953eb4944826cda610107e23d617b3f585d
+- PR #14: 41a5a4a03617ce2665b380b56e6225729e8c38c9
+- PR #19: 4dedaf2f7b12be3330a27eaaf3fc2c449375d724
+- PR #20: 0346829c6da0f27a73ce5f2fc1a459d9ca9b8f53
+- PR #21: 7567959f03d8551837df9f4f173971281c65daa2
+
+BUILD.txt records the GitHub Actions build commit, target, and toolchain. For
+this alpha's push-built download, the commit is the source branch HEAD. GitHub
+pull_request workflows instead build against a synthetic merge commit; use the
+PR page's head SHA to identify the source branch commit in those runs.
