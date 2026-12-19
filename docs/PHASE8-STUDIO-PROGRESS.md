@@ -3797,6 +3797,11 @@ untouched. PR #18 remains separate. The compact-rail keyboard-focus defect was
 caused by treating egui's keyboard-generated `clicked` state as a pointer click;
 the integration fix suppresses focus scrolling only for a primary-pointer
 click. PR #21's compact 640 × 480 / 150% visibility assertion remains intact.
+The first exact-head hosted run also exposed a stale File-menu smoke coordinate:
+the narrow-layout chrome gutter moved the real menu label while the test kept
+clicking its former fixed point. The smoke now reads the live File-label bounds,
+holds a real XTest click there, and retains the full-menu and Recovery Manager
+keyboard assertions. The corrected hosted workflow is pending.
 
 On Rust 1.90, local formatting, strict workspace Clippy, full locked workspace
 tests with `RPL_REQUIRE_GPU=1`, debug and release workspace builds, and the 20

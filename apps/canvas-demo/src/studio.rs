@@ -9084,7 +9084,7 @@ impl Studio {
                     }
                     ui.separator();
                     egui::MenuBar::new().ui(ui, |ui| {
-                        ui.menu_button("File", |ui| {
+                        let file_menu = ui.menu_button("File", |ui| {
                             let max_height = (ctx.content_rect().height() - 72.0).max(140.0);
                             egui::ScrollArea::vertical()
                                 .id_salt("studio-file-menu-scroll")
@@ -9228,6 +9228,14 @@ impl Studio {
                             }
                                 });
                         });
+                        if self.test_path_dialog {
+                            let rect = file_menu.response.rect;
+                            crate::studio_log!(
+                                "UI_TEST_FILE_MENU_LABEL_RECT: {:.1} {:.1} {:.1} {:.1} {:.2}",
+                                rect.left(), rect.top(), rect.width(), rect.height(),
+                                ctx.pixels_per_point()
+                            );
+                        }
                         ui.menu_button("Edit", |ui| {
                             if crate::studio_icons::menu_button_enabled(
                                 ui,

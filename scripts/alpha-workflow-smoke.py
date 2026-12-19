@@ -875,6 +875,9 @@ def file_menu_bottom_state():
         return None
     return (*geometry,visible,scale)
 
+def file_menu_label_bounds():
+    return window_rect_marker('UI_TEST_FILE_MENU_LABEL_RECT')
+
 def view_menu_bounds():
     return window_rect_marker('UI_TEST_VIEW_MENU_RECT')
 
@@ -2805,7 +2808,13 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
             resize_window(window,640,480)
             verify_toolbar_layout('640x480-150',640,480,1.5)
             file_menu_count=event_line_count('UI_TEST_FILE_MENU_BOTTOM_RECT: ')
-            click_at(round(26*1.5),round(12*1.5))
+            file_menu_label=wait(file_menu_label_bounds,
+                                 'the File menu label is visible at compact 150% scale')
+            assert file_menu_label[2]>=24 and file_menu_label[3]>=24 \
+                and 0<=file_menu_label[0] \
+                and file_menu_label[0]+file_menu_label[2]<=640/1.5+1, \
+                f'compact File menu label must be visible inside the window: {file_menu_label}'
+            click_and_hold_scaled_rect(file_menu_label)
             wait(lambda:event_line_count('UI_TEST_FILE_MENU_BOTTOM_RECT: ')>
                      file_menu_count and file_menu_bottom_state() is not None,
                  'the File menu opens from its visible application menu label')
