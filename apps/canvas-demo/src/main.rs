@@ -386,6 +386,10 @@ struct App {
     modifiers: winit::keyboard::ModifiersState,
     recovery_poll_deadline: Option<Instant>,
 }
+fn test_mouse_trace_enabled() -> bool {
+    std::env::var_os("RPL_TEST_MOUSE_TRACE_FILE")
+        .is_some_and(|path| std::path::Path::new(&path).is_file())
+}
 impl App {
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: impl std::fmt::Display) {
         self.failure = Some(error.to_string());
@@ -400,6 +404,15 @@ impl App {
         let active = live.active();
         let samples = live.scene().sample_count();
         let notice = live.notice();
+        if test_mouse_trace_enabled() {
+            canvas_demo::studio_log!(
+                "UI_TEST_MOUSE_TRACE_DISPATCH: event={event:?} mode={:?} active={} samples={} notice={:?}",
+                self.session.mode(),
+                active,
+                samples,
+                notice
+            );
+        }
         let primary_release = matches!(
             event,
             MouseEvent::Button {
@@ -583,6 +596,11 @@ impl ApplicationHandler<AppEvent> for App {
                 g.window.request_redraw();
             }
             if blocked {
+                if test_mouse_trace_enabled() {
+                    canvas_demo::studio_log!(
+                        "UI_TEST_MOUSE_TRACE_WINDOW_BLOCKED: event={event:?}"
+                    );
+                }
                 self.mouse(MouseEvent::Interrupted);
                 return;
             }
