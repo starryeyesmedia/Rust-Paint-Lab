@@ -10493,7 +10493,7 @@ impl Studio {
             let mut palette_grip_drag_started = false;
             let mut palette_grip_dragged = false;
             let mut palette_grip_drag_stopped = false;
-            let mut palette_toolbar_pointer_focused = false;
+            let mut palette_toolbar_pointer_clicked = false;
             let palette_response = area.show(ctx, |ui| {
                 show_area_contents_with_size(
                     ui,
@@ -10568,7 +10568,8 @@ impl Studio {
                             let references_clicked = references.clicked();
                             rail_clicked.push(references_clicked);
                             if references_clicked {
-                                palette_toolbar_pointer_focused = true;
+                                palette_toolbar_pointer_clicked |=
+                                    references.clicked_by(egui::PointerButton::Primary);
                                 ui.memory_mut(|memory| memory.request_focus(references.id));
                                 self.select_inspector_tab(
                                     crate::workspace::InspectorTab::References,
@@ -10608,7 +10609,8 @@ impl Studio {
                             let library_clicked = library.clicked();
                             rail_clicked.push(library_clicked);
                             if library_clicked {
-                                palette_toolbar_pointer_focused = true;
+                                palette_toolbar_pointer_clicked |=
+                                    library.clicked_by(egui::PointerButton::Primary);
                                 ui.memory_mut(|memory| memory.request_focus(library.id));
                                 let open = !self.brush_flyout_open;
                                 self.select_inspector_tab(crate::workspace::InspectorTab::Brush);
@@ -10679,7 +10681,12 @@ impl Studio {
                                             );
                                         }
                                         if response_clicked {
-                                            palette_toolbar_pointer_focused = true;
+                                            // A button's `clicked` state also covers keyboard
+                                            // activation. Only a primary-pointer click should
+                                            // suppress focus-driven scrolling; Tab/Enter must
+                                            // still bring the newly focused tool into view.
+                                            palette_toolbar_pointer_clicked |= response
+                                                .clicked_by(egui::PointerButton::Primary);
                                             // Continue keyboard navigation from the
                                             // tool the artist just selected by pointer.
                                             tool_ui.memory_mut(|memory| {
@@ -10689,7 +10696,7 @@ impl Studio {
                                         }
                                         if toolbar_layout_changed
                                             && selected
-                                            && !palette_toolbar_pointer_focused
+                                            && !palette_toolbar_pointer_clicked
                                         {
                                             // Keep the active direct tool reachable when a
                                             // resize or interface-scale change moves the rail
@@ -10777,7 +10784,7 @@ impl Studio {
                                     // outer UI pass to consume.
                                     let focused = tool_ui.memory(|memory| memory.focused());
                                     if focused != self.toolbar_last_focused_id {
-                                        if !palette_toolbar_pointer_focused
+                                        if !palette_toolbar_pointer_clicked
                                             && let Some(index) = focused.and_then(|focused| {
                                                 rail_focus.iter().position(|id| *id == focused)
                                             })

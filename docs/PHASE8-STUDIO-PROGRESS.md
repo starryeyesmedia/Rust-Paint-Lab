@@ -3785,3 +3785,37 @@ Rust test/Clippy/build, Windows GNU check, and GPU smoke results at the parent
 source checkpoint remain recorded above. Hosted Actions must still pass at the
 new commit before the PR description is updated. Physical Windows filesystem
 behavior and owner acceptance remain outstanding.
+
+### Windows alpha integration candidate — 2026-12-19
+
+The new branch `feat/bp-windows-alpha-integration` starts from PR #21's exact
+head `7567959f03d8551837df9f4f173971281c65daa2`, includes PR #20's current UI
+head `0346829c6da0f27a73ce5f2fc1a459d9ca9b8f53` (with PR #9 and the reviewed
+#13/#14 components), and merges independent PR #19 head
+`4dedaf2f7b12be3330a27eaaf3fc2c449375d724`. The original draft branches remain
+untouched. PR #18 remains separate. The compact-rail keyboard-focus defect was
+caused by treating egui's keyboard-generated `clicked` state as a pointer click;
+the integration fix suppresses focus scrolling only for a primary-pointer
+click. PR #21's compact 640 × 480 / 150% visibility assertion remains intact.
+
+On Rust 1.90, local formatting, strict workspace Clippy, full locked workspace
+tests with `RPL_REQUIRE_GPU=1`, debug and release workspace builds, and the 20
+Python script tests pass. The required local Xvfb/XTest application workflow
+and screenshot capture could not run because this environment has no Xvfb/XTest
+installation; hosted Actions must establish those checks, including the
+combined save/recovery path and the four requested viewport/scale layouts.
+Windows/macOS package startup and actual Windows ownership, mouse, S Pen, touch,
+and tablet-layout checks remain pending hosted CI and owner hardware testing.
+
+Two paired, CPU-pinned 240 Hz benchmark replays on the available x86_64 KVM
+Xeon 8573C host produce identical rendered pixel digests for baseline and
+candidate. They do not reproduce PR #19's broad Paint/Eraser improvement claim:
+for sparse 256 px pen-like Paint, service P95 was 3.782/3.793 ms on baseline
+and 4.893/4.841 ms on the candidate; for 256 px Eraser it was 3.752/3.682 ms
+and 4.912/4.973 ms. Smudge and Mixer service P95 improved from about 4.0 ms to
+1.2–1.3 ms, while a dense selected two-layer Paint case improved from about
+2.97 ms to 1.85 ms. These are document CPU/compositing timings, not physical
+input-to-display latency. The PR #19 raster code is retained unchanged; the
+Paint/Eraser result is an open performance follow-up and must not be described
+as a universal large-brush improvement. Package artifacts, real UI screenshots,
+and exact-head hosted results are pending.
