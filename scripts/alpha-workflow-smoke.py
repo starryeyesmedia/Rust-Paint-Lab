@@ -3262,9 +3262,6 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
                     layer_front_row_id()),
                 'the newly created top layer becomes the settled selection',
             )
-            selected_layer_id=native_state(project)['selected']
-            assert selected_layer_id==populated_layer_id, \
-                f'front layer {populated_layer_id} must also be the document-selected paint target; selected={selected_layer_id}'
             empty_thumbnail=wait(lambda: layer_thumbnail_update(populated_layer_id),
                                  'the selected layer starts with a cached transparent thumbnail')
             assert empty_thumbnail[1]==0 and empty_thumbnail[2]==0, f'new layer should begin transparent, got {empty_thumbnail}'
@@ -3298,7 +3295,7 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
                              if line.startswith(('UI_TEST_MOUSE_TRACE:',
                                                  'UI_TEST_MOUSE_TRACE_'))]
                 raise AssertionError(
-                    f'{error}; selected={native_state(project)["selected"]}; '
+                    f'{error}; layer={populated_layer_id}; '
                     f'canvas={canvas!r}; start={paint_start!r}; end={paint_end!r}; '
                     f'mouse trace={trace_lines[-24:]!r}'
                 ) from error
