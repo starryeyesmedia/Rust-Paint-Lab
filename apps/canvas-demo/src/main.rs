@@ -385,6 +385,7 @@ struct App {
     alpha: bool,
     modifiers: winit::keyboard::ModifiersState,
     recovery_poll_deadline: Option<Instant>,
+    test_history_state: Option<(bool, bool)>,
 }
 fn test_mouse_trace_enabled() -> bool {
     std::env::var_os("RPL_TEST_MOUSE_TRACE_FILE")
@@ -871,6 +872,19 @@ impl ApplicationHandler<AppEvent> for App {
                     self.session.advance_replay(self.elapsed)?;
                     if let Some(g) = &mut self.graphics {
                         let presented = g.draw(&mut self.session)?;
+                        if self.alpha && std::env::var_os("RPL_TEST_PATH_DIALOG").is_some() {
+                            let project = self.session.live().project();
+                            let history_state =
+                                (project.undo_count() > 0, project.redo_count() > 0);
+                            if self.test_history_state != Some(history_state) {
+                                self.test_history_state = Some(history_state);
+                                canvas_demo::studio_log!(
+                                    "UI_TEST_HISTORY_ACTIONS: undo={} redo={}",
+                                    history_state.0,
+                                    history_state.1
+                                );
+                            }
+                        }
                         // The frame can apply a save, undo, redo, or other
                         // document operation while it is being drawn. Build
                         // the window title afterward so its dirty marker
@@ -1098,6 +1112,7 @@ fn run() -> Result<(), Failure> {
         alpha,
         modifiers: winit::keyboard::ModifiersState::empty(),
         recovery_poll_deadline: None,
+        test_history_state: None,
     };
     event_loop.run_app(&mut app)?;
     if let Some(error) = app.failure {
