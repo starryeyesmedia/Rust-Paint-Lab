@@ -755,13 +755,20 @@ impl Engine {
         }
         self.active.clear();
     }
-    fn damage_diff(&mut self, before: &State, after: &State) {
+    fn damage_diff(damage: &mut BTreeSet<TileKey>, before: &State, after: &State) {
+        let mut mark_all = || {
+            for y in 0..after.height.div_ceil(TILE) {
+                for x in 0..after.width.div_ceil(TILE) {
+                    damage.insert((x, y));
+                }
+            }
+        };
         if before.width != after.width
             || before.height != after.height
             || before.background != after.background
             || before.layers.len() != after.layers.len()
         {
-            self.damage_all();
+            mark_all();
             return;
         }
         for (left, right) in before.layers.iter().zip(&after.layers) {
@@ -773,7 +780,7 @@ impl Engine {
                 || left.mask.as_ref().map(|m| (m.enabled, m.inverted))
                     != right.mask.as_ref().map(|m| (m.enabled, m.inverted))
             {
-                self.damage_all();
+                mark_all();
                 return;
             }
         }
@@ -787,12 +794,12 @@ impl Engine {
                     .get(&key)
                     .is_none_or(|other| !Arc::ptr_eq(tile, other))
                 {
-                    self.damage.insert(key);
+                    damage.insert(key);
                 }
             }
             for &key in right.tiles.keys() {
                 if !left.tiles.contains_key(&key) {
-                    self.damage.insert(key);
+                    damage.insert(key);
                 }
             }
             if let (Some(left_mask), Some(right_mask)) = (&left.mask, &right.mask)
@@ -804,12 +811,12 @@ impl Engine {
                         .get(&key)
                         .is_none_or(|other| !Arc::ptr_eq(tile, other))
                     {
-                        self.damage.insert(key);
+                        damage.insert(key);
                     }
                 }
                 for &key in right_mask.tiles.keys() {
                     if !left_mask.tiles.contains_key(&key) {
-                        self.damage.insert(key);
+                        damage.insert(key);
                     }
                 }
             }
@@ -819,7 +826,7 @@ impl Engine {
         self.cancel_all();
         if let Some(before) = self.undo.pop_back() {
             let previous = std::mem::replace(&mut self.state, before);
-            self.damage_diff(&previous, &self.state);
+            Self::damage_diff(&mut self.damage, &previous, &self.state);
             Self::retain_history(&mut self.redo, previous);
             self.revision = self.revision.saturating_add(1);
             true
@@ -831,7 +838,7 @@ impl Engine {
         self.cancel_all();
         if let Some(after) = self.redo.pop_back() {
             let previous = std::mem::replace(&mut self.state, after);
-            self.damage_diff(&previous, &self.state);
+            Self::damage_diff(&mut self.damage, &previous, &self.state);
             Self::retain_history(&mut self.undo, previous);
             self.revision = self.revision.saturating_add(1);
             true
