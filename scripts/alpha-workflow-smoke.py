@@ -3735,8 +3735,11 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
                 (initial,'Undo restores the original saved artwork'),
             ]:
                 before=event_marker_count('UI_TEST_HISTORY_UNDO')
-                click_scaled_rect(wait(lambda:history_button_state('undo'),
-                                       'Undo remains directly operable'))
+                undo_button=wait(lambda:history_button_state('undo'),
+                                 'Undo remains directly operable')
+                assert undo_button[5], \
+                    f'Undo button must remain enabled for repeated click: {undo_button}'
+                click_scaled_rect(undo_button[:5])
                 wait(lambda:event_marker_count('UI_TEST_HISTORY_UNDO')>before,action_name)
                 ctrl('s')
                 wait(lambda:project.read_bytes()==expected_bytes,action_name)
