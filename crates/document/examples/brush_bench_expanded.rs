@@ -488,7 +488,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     for (name, layers, workload, pressure) in [
         ("single_layer_short", 1, Workload::ShortStroke, false),
-        ("multilayer_overlapping", 4, Workload::OverlappingStrokes, true),
+        (
+            "multilayer_overlapping",
+            4,
+            Workload::OverlappingStrokes,
+            true,
+        ),
         ("tile_boundary_diag", 4, Workload::TileBoundaryCross, true),
     ] {
         run_scenario(&Scenario {

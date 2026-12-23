@@ -782,7 +782,11 @@ impl Engine {
                 continue;
             }
             for (&key, tile) in &left.tiles {
-                if right.tiles.get(&key).is_none_or(|other| !Arc::ptr_eq(tile, other)) {
+                if right
+                    .tiles
+                    .get(&key)
+                    .is_none_or(|other| !Arc::ptr_eq(tile, other))
+                {
                     self.damage.insert(key);
                 }
             }
