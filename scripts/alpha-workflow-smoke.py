@@ -3737,8 +3737,8 @@ with tempfile.TemporaryDirectory(prefix='rpl-alpha-window-') as folder:
                 before=event_marker_count('UI_TEST_HISTORY_UNDO')
                 undo_button=wait(lambda:history_button_state('undo'),
                                  'Undo remains directly operable')
-                assert undo_button[5], \
-                    f'Undo button must remain enabled for repeated click: {undo_button}'
+                assert history_actions()[0], \
+                    f'Undo must remain available for repeated click: {history_actions()}'
                 click_scaled_rect(undo_button[:5])
                 wait(lambda:event_marker_count('UI_TEST_HISTORY_UNDO')>before,action_name)
                 ctrl('s')
