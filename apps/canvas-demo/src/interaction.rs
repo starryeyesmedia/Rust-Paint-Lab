@@ -23,6 +23,11 @@ pub enum MouseEvent {
     Resized([u32; 2]),
 }
 
+fn test_mouse_trace_enabled() -> bool {
+    std::env::var_os("RPL_TEST_MOUSE_TRACE_FILE")
+        .is_some_and(|path| std::path::Path::new(&path).is_file())
+}
+
 #[derive(Debug, Clone, Copy)]
 struct PenTrack {
     raw_client: [f64; 2],
@@ -92,6 +97,15 @@ impl LiveMouse {
     }
     pub fn set_mapping(&mut self, mapping: CanvasMapping) {
         if self.mapping != Some(mapping) {
+            if test_mouse_trace_enabled() {
+                crate::studio_log!(
+                    "UI_TEST_MOUSE_TRACE_MAPPING_CHANGE: active={} cursor={:?} old={:?} new={:?}",
+                    self.active(),
+                    self.cursor,
+                    self.mapping,
+                    mapping
+                );
+            }
             self.interrupt(Reason::Interrupted);
             self.mapping = Some(mapping);
         }
@@ -344,6 +358,19 @@ impl LiveMouse {
     /// scale-factor multiplication. Cancellation resets the cursor, requiring a
     /// fresh position before another Down; orphan Moves never restart a stroke.
     pub fn handle(&mut self, event: MouseEvent, time_ms: u64) {
+        if test_mouse_trace_enabled() {
+            crate::studio_log!(
+                "UI_TEST_MOUSE_TRACE: event={event:?} focused={} inside={} primary_down={} cursor={:?} active={} samples={} document_mode={} mapping={:?}",
+                self.focused,
+                self.inside,
+                self.primary_down,
+                self.cursor,
+                self.active(),
+                self.scene.sample_count(),
+                self.document_mode,
+                self.mapping
+            );
+        }
         if matches!(event, MouseEvent::Moved(_) | MouseEvent::Button { .. }) {
             self.last_pen = None;
         }
@@ -399,15 +426,34 @@ impl LiveMouse {
             } => {
                 if pressed {
                     if self.primary_down || !self.focused || !self.inside {
+                        if test_mouse_trace_enabled() {
+                            crate::studio_log!(
+                                "UI_TEST_MOUSE_TRACE_DOWN_REJECTED: primary_down={} focused={} inside={}",
+                                self.primary_down,
+                                self.focused,
+                                self.inside
+                            );
+                        }
                         return;
                     }
                     let Some(position) = self.cursor else {
+                        if test_mouse_trace_enabled() {
+                            crate::studio_log!("UI_TEST_MOUSE_TRACE_DOWN_REJECTED: no_cursor");
+                        }
                         return;
                     };
                     let Some(mapping) = self.mapping else {
+                        if test_mouse_trace_enabled() {
+                            crate::studio_log!("UI_TEST_MOUSE_TRACE_DOWN_REJECTED: no_mapping");
+                        }
                         return;
                     };
                     if !mapping.contains_client(position) {
+                        if test_mouse_trace_enabled() {
+                            crate::studio_log!(
+                                "UI_TEST_MOUSE_TRACE_DOWN_REJECTED: outside_canvas position={position:?}"
+                            );
+                        }
                         return;
                     }
                     self.router.set_viewport(mapping.routing_viewport());
@@ -416,6 +462,14 @@ impl LiveMouse {
                     self.notice = None;
                     self.document_error = None;
                     self.sample(Phase::Down, position);
+                    if test_mouse_trace_enabled() {
+                        crate::studio_log!(
+                            "UI_TEST_MOUSE_TRACE_DOWN_ACCEPTED: position={position:?} active={} samples={} notice={:?}",
+                            self.active(),
+                            self.scene.sample_count(),
+                            self.notice
+                        );
+                    }
                 } else {
                     self.primary_down = false;
                     if self.active() {

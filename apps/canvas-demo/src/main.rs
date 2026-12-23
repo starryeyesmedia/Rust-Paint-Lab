@@ -385,6 +385,11 @@ struct App {
     alpha: bool,
     modifiers: winit::keyboard::ModifiersState,
     recovery_poll_deadline: Option<Instant>,
+    test_history_state: Option<(bool, bool)>,
+}
+fn test_mouse_trace_enabled() -> bool {
+    std::env::var_os("RPL_TEST_MOUSE_TRACE_FILE")
+        .is_some_and(|path| std::path::Path::new(&path).is_file())
 }
 impl App {
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: impl std::fmt::Display) {
@@ -400,6 +405,15 @@ impl App {
         let active = live.active();
         let samples = live.scene().sample_count();
         let notice = live.notice();
+        if test_mouse_trace_enabled() {
+            canvas_demo::studio_log!(
+                "UI_TEST_MOUSE_TRACE_DISPATCH: event={event:?} mode={:?} active={} samples={} notice={:?}",
+                self.session.mode(),
+                active,
+                samples,
+                notice
+            );
+        }
         let primary_release = matches!(
             event,
             MouseEvent::Button {
@@ -583,6 +597,9 @@ impl ApplicationHandler<AppEvent> for App {
                 g.window.request_redraw();
             }
             if blocked {
+                if test_mouse_trace_enabled() {
+                    canvas_demo::studio_log!("UI_TEST_MOUSE_TRACE_WINDOW_BLOCKED: event={event:?}");
+                }
                 self.mouse(MouseEvent::Interrupted);
                 return;
             }
@@ -795,13 +812,18 @@ impl ApplicationHandler<AppEvent> for App {
                             self.reset_replay_clock();
                         }
                         PhysicalKey::Code(KeyCode::Tab) => {
-                            let mode = if self.session.mode() == Mode::Live {
-                                Mode::Replay
-                            } else {
-                                Mode::Live
-                            };
-                            self.session.set_mode(mode, self.time_ms());
-                            self.reset_replay_clock();
+                            // Tab belongs to keyboard focus navigation in the
+                            // integrated Studio. Keep the legacy replay-mode
+                            // toggle only in the standalone demo shell.
+                            if !self.alpha {
+                                let mode = if self.session.mode() == Mode::Live {
+                                    Mode::Replay
+                                } else {
+                                    Mode::Live
+                                };
+                                self.session.set_mode(mode, self.time_ms());
+                                self.reset_replay_clock();
+                            }
                         }
                         PhysicalKey::Code(KeyCode::KeyC) => {
                             self.session.clear_live(self.time_ms());
@@ -850,6 +872,19 @@ impl ApplicationHandler<AppEvent> for App {
                     self.session.advance_replay(self.elapsed)?;
                     if let Some(g) = &mut self.graphics {
                         let presented = g.draw(&mut self.session)?;
+                        if self.alpha && std::env::var_os("RPL_TEST_PATH_DIALOG").is_some() {
+                            let project = self.session.live().project();
+                            let history_state =
+                                (project.undo_count() > 0, project.redo_count() > 0);
+                            if self.test_history_state != Some(history_state) {
+                                self.test_history_state = Some(history_state);
+                                canvas_demo::studio_log!(
+                                    "UI_TEST_HISTORY_ACTIONS: undo={} redo={}",
+                                    history_state.0,
+                                    history_state.1
+                                );
+                            }
+                        }
                         // The frame can apply a save, undo, redo, or other
                         // document operation while it is being drawn. Build
                         // the window title afterward so its dirty marker
@@ -1077,6 +1112,7 @@ fn run() -> Result<(), Failure> {
         alpha,
         modifiers: winit::keyboard::ModifiersState::empty(),
         recovery_poll_deadline: None,
+        test_history_state: None,
     };
     event_loop.run_app(&mut app)?;
     if let Some(error) = app.failure {
