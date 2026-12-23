@@ -755,12 +755,69 @@ impl Engine {
         }
         self.active.clear();
     }
+    fn damage_diff(&mut self, before: &State, after: &State) {
+        if before.width != after.width
+            || before.height != after.height
+            || before.background != after.background
+            || before.layers.len() != after.layers.len()
+        {
+            self.damage_all();
+            return;
+        }
+        for (left, right) in before.layers.iter().zip(&after.layers) {
+            if left.id != right.id
+                || left.visible != right.visible
+                || left.opacity != right.opacity
+                || left.blend != right.blend
+                || left.vector_paths != right.vector_paths
+                || left.mask.as_ref().map(|m| (m.enabled, m.inverted))
+                    != right.mask.as_ref().map(|m| (m.enabled, m.inverted))
+            {
+                self.damage_all();
+                return;
+            }
+        }
+        for (left, right) in before.layers.iter().zip(&after.layers) {
+            if !left.visible || left.opacity == 0 {
+                continue;
+            }
+            for (&key, tile) in &left.tiles {
+                if right.tiles.get(&key).is_none_or(|other| !Arc::ptr_eq(tile, other)) {
+                    self.damage.insert(key);
+                }
+            }
+            for &key in right.tiles.keys() {
+                if !left.tiles.contains_key(&key) {
+                    self.damage.insert(key);
+                }
+            }
+            if let (Some(left_mask), Some(right_mask)) = (&left.mask, &right.mask)
+                && left_mask.enabled
+            {
+                for (&key, tile) in &left_mask.tiles {
+                    if right_mask
+                        .tiles
+                        .get(&key)
+                        .is_none_or(|other| !Arc::ptr_eq(tile, other))
+                    {
+                        self.damage.insert(key);
+                    }
+                }
+                for &key in right_mask.tiles.keys() {
+                    if !left_mask.tiles.contains_key(&key) {
+                        self.damage.insert(key);
+                    }
+                }
+            }
+        }
+    }
     pub fn undo(&mut self) -> bool {
         self.cancel_all();
         if let Some(before) = self.undo.pop_back() {
-            Self::retain_history(&mut self.redo, std::mem::replace(&mut self.state, before));
+            let previous = std::mem::replace(&mut self.state, before);
+            self.damage_diff(&previous, &self.state);
+            Self::retain_history(&mut self.redo, previous);
             self.revision = self.revision.saturating_add(1);
-            self.damage_all();
             true
         } else {
             false
@@ -769,9 +826,10 @@ impl Engine {
     pub fn redo(&mut self) -> bool {
         self.cancel_all();
         if let Some(after) = self.redo.pop_back() {
-            Self::retain_history(&mut self.undo, std::mem::replace(&mut self.state, after));
+            let previous = std::mem::replace(&mut self.state, after);
+            self.damage_diff(&previous, &self.state);
+            Self::retain_history(&mut self.undo, previous);
             self.revision = self.revision.saturating_add(1);
-            self.damage_all();
             true
         } else {
             false
@@ -1688,14 +1746,34 @@ impl Engine {
             } else {
                 1.0
             };
-        let minx = (x - radius - 1.0).floor().max(0.0) as u32;
-        let miny = (y - radius - 1.0).floor().max(0.0) as u32;
-        let maxx = (x + radius + 1.0)
+        if alpha <= 0.0 {
+            return Ok(());
+        }
+        let mut minx = (x - radius - 1.0).floor().max(0.0) as u32;
+        let mut miny = (y - radius - 1.0).floor().max(0.0) as u32;
+        let mut maxx = (x + radius + 1.0)
             .ceil()
             .clamp(0.0, f64::from(self.state.width)) as u32;
-        let maxy = (y + radius + 1.0)
+        let mut maxy = (y + radius + 1.0)
             .ceil()
             .clamp(0.0, f64::from(self.state.height)) as u32;
+        let selection_check = if let Some(selection) = self.state.selection.as_ref() {
+            let [sx, sy, sr, sb] = selection.bounds();
+            minx = minx.max((sx - 0.5).ceil().max(0.0) as u32);
+            miny = miny.max((sy - 0.5).ceil().max(0.0) as u32);
+            maxx = maxx.min((sr - 0.5).ceil().max(0.0) as u32);
+            maxy = maxy.min((sb - 0.5).ceil().max(0.0) as u32);
+            if selection.kind() == editing::SelectionKind::Rectangle {
+                None
+            } else {
+                Some(selection)
+            }
+        } else {
+            None
+        };
+        if minx >= maxx || miny >= maxy {
+            return Ok(());
+        }
         let angle = t.brush.angle
             + if t.brush.tilt {
                 match s.tilt_degrees {
@@ -1719,6 +1797,42 @@ impl Engine {
         let kind = t.brush.kind;
         let hardness = t.brush.hardness;
         let color = t.brush.color;
+        let shape = if kind == BrushKind::Calligraphy {
+            0.28
+        } else {
+            1.0
+        };
+        let is_axis_aligned_circle = kind != BrushKind::Calligraphy && sin == 0.0 && cos == 1.0;
+        let soft_denom = (1.0 - hardness).max(0.001);
+        let radius_sq_upper = (radius * radius) * (1.0 + 1.0e-12);
+        let uniform_interior = !matches!(
+            kind,
+            BrushKind::Pencil | BrushKind::Textured | BrushKind::Wash
+        );
+        let interior_d = hardness.min(1.0 - 1.0 / radius).max(0.0);
+        let interior_r_sq_safe = if uniform_interior && interior_d > 0.0 {
+            let interior_r = interior_d * radius;
+            (interior_r * interior_r) * (1.0 - 1.0e-12)
+        } else {
+            -1.0
+        };
+        let interior_alpha = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+        let interior_src = [
+            ((u16::from(color[0]) * u16::from(interior_alpha) + 127) / 255) as u8,
+            ((u16::from(color[1]) * u16::from(interior_alpha) + 127) / 255) as u8,
+            ((u16::from(color[2]) * u16::from(interior_alpha) + 127) / 255) as u8,
+            interior_alpha,
+        ];
+        let interior_cs_sa = if interior_alpha == 0 {
+            [0; 3]
+        } else {
+            let sa = u32::from(interior_alpha);
+            [
+                (u32::from(interior_src[0]) * 255 / sa) * sa,
+                (u32::from(interior_src[1]) * 255 / sa) * sa,
+                (u32::from(interior_src[2]) * 255 / sa) * sa,
+            ]
+        };
         let mut tile_budget_used = self.tile_budget_used(t);
         for tile_y in miny / TILE..maxy.div_ceil(TILE) {
             let tile_top = tile_y * TILE;
@@ -1729,31 +1843,49 @@ impl Engine {
                 let x_start = minx.max(tile_left);
                 let x_end = maxx.min(tile_left + TILE);
                 let key = (tile_x, tile_y);
-                let mut working = t.tiles.remove(&key);
                 let mut tile_changed = false;
-                {
-                    // Keep one mutable tile slice for the whole dab. The old
-                    // inner pixel loop performed two BTreeMap lookups and an
-                    // Arc copy-on-write check for every covered pixel.
-                    let mut tile_pixels: Option<&mut [u8]> = None;
+                if let Some(existing) = t.tiles.get_mut(&key) {
+                    let tile_pixels = Arc::make_mut(existing).as_mut_slice();
                     for yy in y_start..y_end {
+                        let dy = f64::from(yy) + 0.5 - y;
+                        let dy_sq = dy * dy;
+                        if is_axis_aligned_circle && dy_sq > radius_sq_upper {
+                            continue;
+                        }
+                        let dy_sin = dy * sin;
+                        let dy_cos = dy * cos;
+                        let row_base = ((yy % TILE) * TILE) as usize;
                         for xx in x_start..x_end {
-                            if self.state.selection.as_ref().is_some_and(|s| {
-                                !s.contains([f64::from(xx) + 0.5, f64::from(yy) + 0.5])
+                            if selection_check.is_some_and(|sel| {
+                                !sel.contains([f64::from(xx) + 0.5, f64::from(yy) + 0.5])
                             }) {
                                 continue;
                             }
                             let dx = f64::from(xx) + 0.5 - x;
-                            let dy = f64::from(yy) + 0.5 - y;
-                            let shape = if kind == BrushKind::Calligraphy {
-                                0.28
+                            let d_sq = if is_axis_aligned_circle {
+                                dx * dx + dy_sq
                             } else {
-                                1.0
+                                let u = dx * cos + dy_sin;
+                                let v = (-dx * sin + dy_cos) / shape;
+                                u * u + v * v
                             };
-                            let d = ((dx * cos + dy * sin).powi(2)
-                                + ((-dx * sin + dy * cos) / shape).powi(2))
-                            .sqrt()
-                                / radius;
+                            if d_sq > radius_sq_upper {
+                                continue;
+                            }
+                            let i = (row_base + (xx % TILE) as usize) * 4;
+                            if d_sq < interior_r_sq_safe {
+                                if interior_alpha == 0 {
+                                    continue;
+                                }
+                                over_normal_opaque_precomputed(
+                                    &mut tile_pixels[i..i + 4],
+                                    interior_src,
+                                    interior_cs_sa,
+                                );
+                                tile_changed = true;
+                                continue;
+                            }
+                            let d = d_sq.sqrt() / radius;
                             if d >= 1.0 {
                                 continue;
                             }
@@ -1761,7 +1893,7 @@ impl Engine {
                                 * if d <= hardness {
                                     1.0
                                 } else {
-                                    ((1.0 - d) / (1.0 - hardness).max(0.001)).clamp(0.0, 1.0)
+                                    ((1.0 - d) / soft_denom).clamp(0.0, 1.0)
                                 };
                             if matches!(kind, BrushKind::Pencil | BrushKind::Textured) {
                                 let h = xx.wrapping_mul(73856093) ^ yy.wrapping_mul(19349663);
@@ -1774,40 +1906,99 @@ impl Engine {
                             if a == 0 {
                                 continue;
                             }
-                            if tile_pixels.is_none() {
-                                if working.is_none() {
-                                    if tile_budget_used >= MAX_TILES {
-                                        return Err(PaintError::Limit);
-                                    }
-                                    tile_budget_used += 1;
-                                    working = Some(Arc::new(vec![0; TILE_BYTES]));
-                                }
-                                tile_pixels = Some(
-                                    Arc::make_mut(working.as_mut().expect("tile allocated"))
-                                        .as_mut_slice(),
-                                );
-                            }
-                            let i = ((yy % TILE * TILE + xx % TILE) * 4) as usize;
                             let src = [
                                 ((u16::from(color[0]) * u16::from(a) + 127) / 255) as u8,
                                 ((u16::from(color[1]) * u16::from(a) + 127) / 255) as u8,
                                 ((u16::from(color[2]) * u16::from(a) + 127) / 255) as u8,
                                 a,
                             ];
-                            over(
-                                &mut tile_pixels.as_deref_mut().expect("tile slice initialized")
-                                    [i..i + 4],
-                                &src,
-                                false,
-                                255,
-                                Blend::Normal,
-                            );
+                            over(&mut tile_pixels[i..i + 4], &src, false, 255, Blend::Normal);
                             tile_changed = true;
                         }
                     }
-                }
-                if let Some(tile) = working {
-                    t.tiles.insert(key, tile);
+                } else {
+                    // Sparse first-touch tile: defer 16 KiB allocation until at least one
+                    // pixel actually deposits non-zero alpha.
+                    let mut lazy_tile: Option<Vec<u8>> = None;
+                    for yy in y_start..y_end {
+                        let dy = f64::from(yy) + 0.5 - y;
+                        let dy_sq = dy * dy;
+                        if is_axis_aligned_circle && dy_sq > radius_sq_upper {
+                            continue;
+                        }
+                        let dy_sin = dy * sin;
+                        let dy_cos = dy * cos;
+                        let row_base = ((yy % TILE) * TILE) as usize;
+                        for xx in x_start..x_end {
+                            if selection_check.is_some_and(|sel| {
+                                !sel.contains([f64::from(xx) + 0.5, f64::from(yy) + 0.5])
+                            }) {
+                                continue;
+                            }
+                            let dx = f64::from(xx) + 0.5 - x;
+                            let d_sq = if is_axis_aligned_circle {
+                                dx * dx + dy_sq
+                            } else {
+                                let u = dx * cos + dy_sin;
+                                let v = (-dx * sin + dy_cos) / shape;
+                                u * u + v * v
+                            };
+                            if d_sq > radius_sq_upper {
+                                continue;
+                            }
+                            let src = if d_sq < interior_r_sq_safe {
+                                if interior_alpha == 0 {
+                                    continue;
+                                }
+                                interior_src
+                            } else {
+                                let d = d_sq.sqrt() / radius;
+                                if d >= 1.0 {
+                                    continue;
+                                }
+                                let mut weight = ((1.0 - d) * radius).clamp(0.0, 1.0)
+                                    * if d <= hardness {
+                                        1.0
+                                    } else {
+                                        ((1.0 - d) / soft_denom).clamp(0.0, 1.0)
+                                    };
+                                if matches!(kind, BrushKind::Pencil | BrushKind::Textured) {
+                                    let h = xx.wrapping_mul(73856093) ^ yy.wrapping_mul(19349663);
+                                    weight *= 0.2 + 0.8 * f64::from(h % 101) / 100.0;
+                                }
+                                if kind == BrushKind::Wash {
+                                    weight *= 0.35 + 0.65 * d.powi(2);
+                                }
+                                let a = (alpha * weight * 255.0).round().clamp(0.0, 255.0) as u8;
+                                if a == 0 {
+                                    continue;
+                                }
+                                [
+                                    ((u16::from(color[0]) * u16::from(a) + 127) / 255) as u8,
+                                    ((u16::from(color[1]) * u16::from(a) + 127) / 255) as u8,
+                                    ((u16::from(color[2]) * u16::from(a) + 127) / 255) as u8,
+                                    a,
+                                ]
+                            };
+                            let tile_pixels = if let Some(tile) = lazy_tile.as_mut() {
+                                tile.as_mut_slice()
+                            } else {
+                                if tile_budget_used >= MAX_TILES {
+                                    return Err(PaintError::Limit);
+                                }
+                                tile_budget_used += 1;
+                                lazy_tile.insert(vec![0; TILE_BYTES]).as_mut_slice()
+                            };
+                            let i = (row_base + (xx % TILE) as usize) * 4;
+                            // Fresh sparse tile has dst == [0, 0, 0, 0], so Normal blend
+                            // at opacity 255 writes `src` directly without any division.
+                            tile_pixels[i..i + 4].copy_from_slice(&src);
+                            tile_changed = true;
+                        }
+                    }
+                    if let Some(tile) = lazy_tile {
+                        t.tiles.insert(key, Arc::new(tile));
+                    }
                 }
                 if tile_changed {
                     self.damage.insert(key);
@@ -2345,10 +2536,18 @@ impl Engine {
     }
     pub fn composite_tile(&self, key: TileKey) -> Vec<u8> {
         let mut out = vec![0; TILE_BYTES];
+        self.composite_tile_into(key, &mut out);
+        out
+    }
+    pub fn composite_tile_into(&self, key: TileKey, out: &mut [u8]) {
+        assert_eq!(out.len(), TILE_BYTES);
         if let Some(bg) = self.state.background {
+            let fill = [bg[0], bg[1], bg[2], 255];
             for p in out.chunks_exact_mut(4) {
-                p.copy_from_slice(&[bg[0], bg[1], bg[2], 255]);
+                p.copy_from_slice(&fill);
             }
+        } else {
+            out.fill(0);
         }
         for layer in self
             .state
@@ -2391,6 +2590,71 @@ impl Engine {
                     over(destination, pixel, false, layer.opacity, layer.blend);
                 }
                 continue;
+            }
+
+            // Sparse empty active layer fast path: avoid allocating a 16 KiB
+            // temporary tile when compositing a single active Paint/Eraser
+            // transaction (or pure Eraser transactions) with no vectors or mask.
+            if source.is_none() && !has_vectors && !mask_changes_pixels {
+                let mut active_count = 0usize;
+                let mut single_tx: Option<(&Transaction, &Vec<u8>)> = None;
+                let mut all_non_exclusive_eraser = true;
+                for transaction in self
+                    .active
+                    .values()
+                    .filter(|transaction| transaction.layer == layer.id)
+                {
+                    if let Some(src) = transaction.tiles.get(&key) {
+                        active_count += 1;
+                        single_tx = Some((transaction, src.as_ref()));
+                        if stroke_mode_needs_exclusive_layer(transaction.mode)
+                            || transaction.brush.kind != BrushKind::Eraser
+                        {
+                            all_non_exclusive_eraser = false;
+                        }
+                    }
+                }
+                if all_non_exclusive_eraser {
+                    // Erasing an empty sparse tile leaves all pixels transparent.
+                    continue;
+                }
+                if active_count == 1
+                    && let Some((transaction, src)) = single_tx
+                {
+                    if stroke_mode_needs_exclusive_layer(transaction.mode) {
+                        for (destination, pixel) in out.chunks_exact_mut(4).zip(src.chunks_exact(4))
+                        {
+                            over(destination, pixel, false, layer.opacity, layer.blend);
+                        }
+                        continue;
+                    }
+                    let tx_opacity = (transaction.brush.opacity * 255.0).round() as u8;
+                    if tx_opacity == 0 {
+                        continue;
+                    }
+                    if tx_opacity == 255 {
+                        for (destination, pixel) in out.chunks_exact_mut(4).zip(src.chunks_exact(4))
+                        {
+                            over(destination, pixel, false, layer.opacity, layer.blend);
+                        }
+                        continue;
+                    }
+                    let tx_op = u32::from(tx_opacity);
+                    for (destination, pixel) in out.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                        let sa = u32::from(pixel[3]) * tx_op / 255;
+                        if sa == 0 {
+                            continue;
+                        }
+                        let scaled = [
+                            (u32::from(pixel[0]) * tx_op / 255) as u8,
+                            (u32::from(pixel[1]) * tx_op / 255) as u8,
+                            (u32::from(pixel[2]) * tx_op / 255) as u8,
+                            sa as u8,
+                        ];
+                        over(destination, &scaled, false, layer.opacity, layer.blend);
+                    }
+                    continue;
+                }
             }
 
             let mut tile = source.map_or_else(|| vec![0; TILE_BYTES], |source| source.to_vec());
@@ -2448,7 +2712,6 @@ impl Engine {
                 over(destination, pixel, false, layer.opacity, layer.blend);
             }
         }
-        out
     }
     pub fn rgba(&self) -> Vec<u8> {
         let mut out = vec![0; (self.state.width * self.state.height * 4) as usize];
@@ -2574,15 +2837,40 @@ fn smudge_edge_weight(distance: f64, radius: f64, hardness: f64) -> f64 {
             ((1.0 - distance) / (1.0 - hardness).max(0.001)).clamp(0.0, 1.0)
         }
 }
+#[inline]
+fn over_normal_opaque_precomputed(dst: &mut [u8], src: [u8; 4], cs_sa: [u32; 3]) {
+    let sa = u32::from(src[3]);
+    if sa == 0 {
+        return;
+    }
+    let da = u32::from(dst[3]);
+    if da == 0 {
+        dst.copy_from_slice(&src);
+        return;
+    }
+    let inv_da = 255 - da;
+    let inv_sa = 255 - sa;
+    for c in 0..3 {
+        let sp = u32::from(src[c]);
+        let dp = u32::from(dst[c]);
+        dst[c] = ((sp * inv_da + dp * inv_sa) / 255 + cs_sa[c] * da / 65025).min(255) as u8;
+    }
+    dst[3] = (sa + da * inv_sa / 255).min(255) as u8;
+}
 fn over(dst: &mut [u8], src: &[u8], erase: bool, opacity: u8, mode: Blend) {
-    let sa = u32::from(src[3]) * u32::from(opacity) / 255;
+    let sa = if opacity == 255 {
+        u32::from(src[3])
+    } else {
+        u32::from(src[3]) * u32::from(opacity) / 255
+    };
     if sa == 0 {
         return;
     }
     let da = u32::from(dst[3]);
     if erase {
+        let inv_sa = 255 - sa;
         for d in dst {
-            *d = (u32::from(*d) * (255 - sa) / 255) as u8;
+            *d = (u32::from(*d) * inv_sa / 255) as u8;
         }
         return;
     }
@@ -2590,10 +2878,26 @@ fn over(dst: &mut [u8], src: &[u8], erase: bool, opacity: u8, mode: Blend) {
         dst.copy_from_slice(src);
         return;
     }
+    if mode == Blend::Normal {
+        let inv_da = 255 - da;
+        let inv_sa = 255 - sa;
+        for c in 0..3 {
+            let sp = if opacity == 255 {
+                u32::from(src[c])
+            } else {
+                u32::from(src[c]) * u32::from(opacity) / 255
+            };
+            let dp = u32::from(dst[c]);
+            let cs = sp * 255 / sa;
+            dst[c] = ((sp * inv_da + dp * inv_sa) / 255 + cs * sa * da / 65025).min(255) as u8;
+        }
+        dst[3] = (sa + da * inv_sa / 255).min(255) as u8;
+        return;
+    }
     for c in 0..3 {
         let sp = u32::from(src[c]) * u32::from(opacity) / 255;
         let dp = u32::from(dst[c]);
-        let cs = if sa == 0 { 0 } else { sp * 255 / sa };
+        let cs = sp * 255 / sa;
         let cd = if da == 0 { 0 } else { dp * 255 / da };
         let blend = match mode {
             Blend::Normal => cs,

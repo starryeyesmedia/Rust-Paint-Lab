@@ -3,12 +3,12 @@ use crate::{
     gpu::{Failure, Renderer},
     scene::{BACKGROUND, CanvasMapping},
 };
-use paint_document::{Engine, TILE};
-use wgpu::util::DeviceExt;
+use paint_document::{Engine, TILE, TILE_BYTES};
 pub struct RasterGpu {
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
     pipeline: wgpu::RenderPipeline,
+    vertices: wgpu::Buffer,
     size: [u32; 2],
 }
 impl RasterGpu {
@@ -113,10 +113,17 @@ impl RasterGpu {
                 multiview: None,
                 cache: None,
             });
+        let vertices = g.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("raster canvas quad"),
+            size: 96,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Self {
             texture,
             bind,
             pipeline,
+            vertices,
             size,
         }
     }
@@ -130,50 +137,50 @@ impl RasterGpu {
         engine: &mut Engine,
         mapping: CanvasMapping,
     ) -> Result<(), Failure> {
-        for key in engine.take_damage() {
-            let bytes = engine.composite_tile(key);
-            let w = TILE.min(self.size[0] - key.0 * TILE);
-            let h = TILE.min(self.size[1] - key.1 * TILE);
-            g.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: key.0 * TILE,
-                        y: key.1 * TILE,
-                        z: 0,
+        let damage = engine.take_damage();
+        if !damage.is_empty() {
+            let mut tile_bytes = vec![0; TILE_BYTES];
+            for key in damage {
+                engine.composite_tile_into(key, &mut tile_bytes);
+                let w = TILE.min(self.size[0] - key.0 * TILE);
+                let h = TILE.min(self.size[1] - key.1 * TILE);
+                g.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: key.0 * TILE,
+                            y: key.1 * TILE,
+                            z: 0,
+                        },
+                        aspect: wgpu::TextureAspect::All,
                     },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &bytes,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(TILE * 4),
-                    rows_per_image: Some(TILE),
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
+                    &tile_bytes,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(TILE * 4),
+                        rows_per_image: Some(TILE),
+                    },
+                    wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
         }
         let [w, h] = mapping.document_size();
         let points = [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
         let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-        let mut bytes = Vec::with_capacity(96);
+        let mut bytes = [0u8; 96];
+        let mut offset = 0;
         for i in [0, 1, 2, 0, 2, 3] {
             for v in mapping.to_clip(points[i])?.into_iter().chain(uv[i]) {
-                bytes.extend_from_slice(&v.to_ne_bytes());
+                bytes[offset..offset + 4].copy_from_slice(&v.to_ne_bytes());
+                offset += 4;
             }
         }
-        let buffer = g
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents: &bytes,
-                usage: wgpu::BufferUsages::VERTEX,
-            });
+        g.queue.write_buffer(&self.vertices, 0, &bytes);
         let mut encoder = g.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -196,7 +203,7 @@ impl RasterGpu {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind, &[]);
-            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_vertex_buffer(0, self.vertices.slice(..));
             let [x, y, w, h] = mapping.scissor();
             if w > 0 && h > 0 {
                 pass.set_scissor_rect(x, y, w, h);
