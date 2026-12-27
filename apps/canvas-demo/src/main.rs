@@ -488,6 +488,14 @@ impl App {
                             continue;
                         }
                     }
+                    if event.sample.phase == paint_input::Phase::Down
+                        && let Some(studio) = self
+                            .graphics
+                            .as_ref()
+                            .and_then(|graphics| graphics.studio.as_ref())
+                    {
+                        studio.clear_toolbar_focus();
+                    }
                     self.session.pen(event.sample);
                 }
                 self.needs_redraw = true;
@@ -632,10 +640,20 @@ impl ApplicationHandler<AppEvent> for App {
                 WindowEvent::CursorMoved { position, .. } => {
                     self.mouse(MouseEvent::Moved([position.x, position.y]))
                 }
-                WindowEvent::MouseInput { state, button, .. } => self.mouse(MouseEvent::Button {
-                    primary: button == MouseButton::Left,
-                    pressed: state == ElementState::Pressed,
-                }),
+                WindowEvent::MouseInput { state, button, .. } => {
+                    if state == ElementState::Pressed
+                        && let Some(studio) = self
+                            .graphics
+                            .as_ref()
+                            .and_then(|graphics| graphics.studio.as_ref())
+                    {
+                        studio.clear_toolbar_focus();
+                    }
+                    self.mouse(MouseEvent::Button {
+                        primary: button == MouseButton::Left,
+                        pressed: state == ElementState::Pressed,
+                    })
+                }
                 WindowEvent::Resized(s) => self.resize([s.width, s.height])?,
                 WindowEvent::ScaleFactorChanged { .. } => {
                     self.mouse(MouseEvent::Interrupted);

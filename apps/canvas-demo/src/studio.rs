@@ -6367,6 +6367,16 @@ impl Studio {
             .is_some_and(|focused| self.toolbar_focus_ids.contains(&focused))
     }
 
+    /// Return keyboard focus from the toolbar rail to the canvas when the
+    /// artist interacts directly with the canvas surface, so single-key tool
+    /// shortcuts resume working immediately after painting.
+    pub fn clear_toolbar_focus(&self) {
+        let focused = self.context.memory(|memory| memory.focused());
+        if let Some(id) = focused.filter(|id| self.toolbar_focus_ids.contains(id)) {
+            self.context.memory_mut(|memory| memory.surrender_focus(id));
+        }
+    }
+
     fn set_brush_preset(&mut self, brush: &mut Brush, kind: BrushKind) {
         if kind != BrushKind::Eraser {
             self.last_non_eraser_brush = kind;
