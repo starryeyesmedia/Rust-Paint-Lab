@@ -909,7 +909,7 @@ impl ApplicationHandler<AppEvent> for App {
                         // matches the state that was just presented.
                         let title = if g.studio.is_some() && self.session.mode() == Mode::Live {
                             paint_document::branding::window_title_document(
-                                g.studio.as_ref().unwrap().project_label(),
+                                &g.studio.as_ref().unwrap().project_label(),
                                 self.session.live().project().state().width,
                                 self.session.live().project().state().height,
                                 self.session.live().project().dirty(),
