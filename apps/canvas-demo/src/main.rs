@@ -63,7 +63,7 @@ impl Graphics {
         let window = Arc::new(
             event_loop.create_window(
                 Window::default_attributes()
-                    .with_title("BitchPixel — Creative Studio")
+                    .with_title(paint_document::branding::window_title_home())
                     .with_inner_size(winit::dpi::LogicalSize::new(1000, 700))
                     .with_max_inner_size(winit::dpi::PhysicalSize::new(4096, 4096))
                     .with_visible(false),
@@ -908,16 +908,11 @@ impl ApplicationHandler<AppEvent> for App {
                         // the window title afterward so its dirty marker
                         // matches the state that was just presented.
                         let title = if g.studio.is_some() && self.session.mode() == Mode::Live {
-                            format!(
-                                "BitchPixel — {} — {}×{}{}",
+                            paint_document::branding::window_title_document(
                                 g.studio.as_ref().unwrap().project_label(),
                                 self.session.live().project().state().width,
                                 self.session.live().project().state().height,
-                                if self.session.live().project().dirty() {
-                                    " *"
-                                } else {
-                                    ""
-                                }
+                                self.session.live().project().dirty(),
                             )
                         } else if self.session.mode() == Mode::Live {
                             let state = if self.session.live().notice().is_some() {
@@ -1078,7 +1073,7 @@ fn main() {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
     let error = match result {
         Ok(Ok(())) => return,
-        Ok(Err(error)) => format!("BitchPixel could not start or continue: {error}"),
+        Ok(Err(error)) => paint_document::branding::fatal_startup_message(&error),
         Err(panic) => format!(
             "BitchPixel stopped unexpectedly. Details were written to the application log.\n\n{panic:?}"
         ),
@@ -1185,7 +1180,7 @@ mod windows_startup_error {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 
     pub fn show(message: &str) {
-        let title = wide("BitchPixel");
+        let title = wide(paint_document::branding::CURRENT.display_name);
         let body = wide(message);
         // SAFETY: Both strings are NUL-terminated UTF-16 buffers kept alive for
         // the duration of this synchronous system dialog call.

@@ -1,7 +1,9 @@
 //! Authoritative sparse raster documents and independent provisional transactions.
 //! Pixels are premultiplied encoded-sRGB RGBA8; this is not ICC color management.
 #![forbid(unsafe_code)]
+pub mod branding;
 pub mod brush;
+pub mod brush_dynamics;
 pub mod editing;
 pub mod journal;
 pub mod openraster;
@@ -2384,6 +2386,8 @@ impl Engine {
         };
         let radius =
             (t.brush.size * if t.brush.pressure_size { pressure } else { 1.0 } / 2.0).max(0.25);
+        let radius_outer = radius * (1.0 + 1.0e-12);
+        let radius_sq_outer = radius_outer * radius_outer;
         let minx = (x - radius - 1.0).floor().max(0.0) as u32;
         let miny = (y - radius - 1.0).floor().max(0.0) as u32;
         let maxx = (x + radius + 1.0)
@@ -2423,7 +2427,11 @@ impl Engine {
                         }
                         let dx = f64::from(xx) + 0.5 - x;
                         let dy = f64::from(yy) + 0.5 - y;
-                        let distance = dx.hypot(dy) / radius;
+                        let d_sq = dx * dx + dy * dy;
+                        if d_sq >= radius_sq_outer {
+                            continue;
+                        }
+                        let distance = d_sq.sqrt() / radius;
                         let weight = smudge_edge_weight(distance, radius, t.brush.hardness);
                         if weight <= 0.0 {
                             continue;
@@ -2483,6 +2491,9 @@ impl Engine {
                 let x_end = maxx.min(tile_left + TILE);
                 let key = (tile_x, tile_y);
                 let base_tile = layer.tiles.get(&key);
+                if carry == [0; 4] && base_tile.is_none() && !t.tiles.contains_key(&key) {
+                    continue;
+                }
                 let mut working = t.tiles.remove(&key).map(|tile| {
                     Arc::try_unwrap(tile).unwrap_or_else(|shared| shared.as_ref().clone())
                 });
@@ -2494,8 +2505,13 @@ impl Engine {
                         }) {
                             continue;
                         }
-                        let distance =
-                            (f64::from(xx) + 0.5 - x).hypot(f64::from(yy) + 0.5 - y) / radius;
+                        let dx = f64::from(xx) + 0.5 - x;
+                        let dy = f64::from(yy) + 0.5 - y;
+                        let d_sq = dx * dx + dy * dy;
+                        if d_sq >= radius_sq_outer {
+                            continue;
+                        }
+                        let distance = d_sq.sqrt() / radius;
                         let amount =
                             strength * smudge_edge_weight(distance, radius, t.brush.hardness);
                         if amount <= 0.0 {
