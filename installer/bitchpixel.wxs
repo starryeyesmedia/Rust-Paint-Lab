@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="BitchPixel (Alpha Testing Candidate)"
+           Language="1033"
+           Version="0.1.0.0"
+           Manufacturer="Starry Eyes Media"
+           UpgradeCode="7B2A9E4C-4D6F-4B9E-8F1A-2C5E8A9D3F01">
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perUser"
+             Platform="x64"
+             Description="BitchPixel — Free, accessibility-first digital painting and illustration studio (unsigned alpha testing candidate)" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of BitchPixel is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Feature Id="ProductFeature" Title="BitchPixel Studio" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentRef Id="ApplicationShortcut" />
+    </Feature>
+  </Product>
+
+  <Fragment>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="BitchPixelAlpha">
+          <Directory Id="DocsFolder" Name="docs" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="BitchPixel" />
+      </Directory>
+    </Directory>
+  </Fragment>
+
+  <Fragment>
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="ApplicationShortcut" Guid="A3C1E7B9-9F42-4A1D-B823-6E5F4D2C1A09">
+        <Shortcut Id="ApplicationStartMenuShortcut"
+                  Name="BitchPixel (Alpha)"
+                  Description="BitchPixel digital painting and illustration studio"
+                  Target="[#CanvasDemoExe]"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="CleanUpShortCut" Directory="ApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\StarryEyesMedia\BitchPixelAlpha"
+                       Name="installed"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="5E8D2A1F-3C7B-4E90-9A14-8B6C3D2E1F02" Win64="yes">
+        <File Id="CanvasDemoExe" Source="$(var.StageDir)\canvas-demo.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="PackageReadme" Guid="9D1F4B2A-6E8C-4D31-8A25-7C4E2B1A9F03" Win64="yes">
+        <File Id="ReadmeTxt" Source="$(var.StageDir)\README.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="UserGuide" Guid="2A4C6E8F-1B3D-4F52-9C36-5A7E9C1B3D04" Win64="yes">
+        <File Id="UserGuideMd" Source="$(var.StageDir)\USER-GUIDE.md" KeyPath="yes" />
+      </Component>
+      <Component Id="ThirdPartyNotices" Guid="3B5D7F9A-2C4E-4A63-8D47-6B8F1D2C4E05" Win64="yes">
+        <File Id="NoticesTxt" Source="$(var.StageDir)\THIRD-PARTY-NOTICES.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="BuildMetadata" Guid="4C6E8A1B-3D5F-4B74-9E58-7C9A2E3D5F06" Win64="yes">
+        <File Id="BuildTxt" Source="$(var.StageDir)\BUILD.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="Checksums" Guid="5D7F9B2C-4E6A-4C85-8F69-8D1B3F4E6A07" Win64="yes">
+        <File Id="Sha256Txt" Source="$(var.StageDir)\SHA256SUMS.txt" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>
