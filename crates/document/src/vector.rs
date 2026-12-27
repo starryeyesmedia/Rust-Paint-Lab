@@ -1060,7 +1060,7 @@ impl VectorPath {
 
     /// Convert a cubic segment back into a straight corner segment.
     pub fn convert_cubic_to_line(&mut self, after_anchor: usize) -> Result<(), PaintError> {
-        let Some(VectorSegment::CubicTo { point, .. }) = self.segments.get(after_anchor).copied()
+        let Some(VectorSegment::CubicTo { point, .. }) = self.segments.get(after_anchor).cloned()
         else {
             return Err(PaintError::Invalid);
         };
@@ -1117,7 +1117,7 @@ impl VectorPath {
         let mut current = self.start;
         let mut reversed_edges = Vec::with_capacity(draw_segments.len());
         for segment in draw_segments {
-            match *segment {
+            match segment.clone() {
                 VectorSegment::LineTo { point } => {
                     reversed_edges.push((point, VectorSegment::LineTo { point: current }));
                     current = point;
