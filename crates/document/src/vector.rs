@@ -858,7 +858,6 @@ pub fn layer_vectors_bytes(layer: &Layer) -> usize {
         .sum()
 }
 
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StrokeCap {
@@ -1427,8 +1426,7 @@ mod tests {
         assert!(contains_fill(&ellipse, [100.0, 100.0]));
         assert!(!contains_fill(&ellipse, [140.0, 100.0]));
 
-        let hex =
-            VectorPath::from_regular_polygon(12, [50.0, 50.0], 25.0, 6, 0.0, style).unwrap();
+        let hex = VectorPath::from_regular_polygon(12, [50.0, 50.0], 25.0, 6, 0.0, style).unwrap();
         assert_eq!(hex.anchor_points().len(), 6);
         let star = VectorPath::from_star(13, [50.0, 50.0], 30.0, 12.0, 5, 0.0, style).unwrap();
         assert_eq!(star.anchor_points().len(), 10);
