@@ -858,6 +858,413 @@ pub fn layer_vectors_bytes(layer: &Layer) -> usize {
         .sum()
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StrokeCap {
+    #[default]
+    Round,
+    Butt,
+    Square,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StrokeJoin {
+    #[default]
+    Round,
+    Miter,
+    Bevel,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FillRule {
+    #[default]
+    EvenOdd,
+    NonZero,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VectorAlignment {
+    Left,
+    HorizontalCenter,
+    Right,
+    Top,
+    VerticalCenter,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VectorDistribution {
+    HorizontalCenters,
+    VerticalCenters,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ShapeStyle {
+    pub stroke: [u8; 4],
+    pub fill: Option<[u8; 4]>,
+    pub width: f64,
+}
+
+impl VectorPath {
+    /// Construct a closed editable rectangle path.
+    pub fn from_rectangle(
+        id: u64,
+        bounds: [f64; 4],
+        style: ShapeStyle,
+    ) -> Result<Self, PaintError> {
+        let [left, top, right, bottom] = bounds;
+        if !bounds.iter().all(|v| v.is_finite()) || right <= left || bottom <= top {
+            return Err(PaintError::Invalid);
+        }
+        let mut path = Self::from_polyline(
+            id,
+            &[[left, top], [right, top], [right, bottom], [left, bottom]],
+            style.stroke,
+            style.width,
+        )?;
+        path.close()?;
+        if let Some(fill) = style.fill {
+            path.set_fill(Some(fill))?;
+        }
+        Ok(path)
+    }
+
+    /// Construct a closed editable ellipse using four cubic Bézier quadrants.
+    pub fn from_ellipse(
+        id: u64,
+        center: [f64; 2],
+        radii: [f64; 2],
+        style: ShapeStyle,
+    ) -> Result<Self, PaintError> {
+        if !center.iter().chain(radii.iter()).all(|v| v.is_finite())
+            || radii[0] <= 0.0
+            || radii[1] <= 0.0
+        {
+            return Err(PaintError::Invalid);
+        }
+        const KAPPA: f64 = 0.552_284_749_830_793_6;
+        let [cx, cy] = center;
+        let [rx, ry] = radii;
+        let kx = rx * KAPPA;
+        let ky = ry * KAPPA;
+        let path = Self {
+            id,
+            visible: true,
+            start: [cx + rx, cy],
+            segments: vec![
+                VectorSegment::CubicTo {
+                    control1: [cx + rx, cy + ky],
+                    control2: [cx + kx, cy + ry],
+                    point: [cx, cy + ry],
+                },
+                VectorSegment::CubicTo {
+                    control1: [cx - kx, cy + ry],
+                    control2: [cx - rx, cy + ky],
+                    point: [cx - rx, cy],
+                },
+                VectorSegment::CubicTo {
+                    control1: [cx - rx, cy - ky],
+                    control2: [cx - kx, cy - ry],
+                    point: [cx, cy - ry],
+                },
+                VectorSegment::CubicTo {
+                    control1: [cx + kx, cy - ry],
+                    control2: [cx + rx, cy - ky],
+                    point: [cx + rx, cy],
+                },
+                VectorSegment::Close,
+            ],
+            stroke: style.stroke,
+            fill: style.fill,
+            width: style.width,
+        };
+        path.validate()?;
+        Ok(path)
+    }
+
+    /// Construct a closed regular polygon with `sides` in `3..=64`.
+    pub fn from_regular_polygon(
+        id: u64,
+        center: [f64; 2],
+        radius: f64,
+        sides: usize,
+        rotation_rad: f64,
+        style: ShapeStyle,
+    ) -> Result<Self, PaintError> {
+        if !(3..=64).contains(&sides)
+            || !radius.is_finite()
+            || radius <= 0.0
+            || !rotation_rad.is_finite()
+        {
+            return Err(PaintError::Invalid);
+        }
+        let points: Vec<[f64; 2]> = (0..sides)
+            .map(|index| {
+                let angle = rotation_rad + index as f64 * std::f64::consts::TAU / sides as f64;
+                [
+                    center[0] + angle.cos() * radius,
+                    center[1] + angle.sin() * radius,
+                ]
+            })
+            .collect();
+        let mut path = Self::from_polyline(id, &points, style.stroke, style.width)?;
+        path.close()?;
+        if let Some(fill) = style.fill {
+            path.set_fill(Some(fill))?;
+        }
+        Ok(path)
+    }
+
+    /// Construct a closed star polygon with `points` spikes in `3..=64`.
+    pub fn from_star(
+        id: u64,
+        center: [f64; 2],
+        outer_radius: f64,
+        inner_radius: f64,
+        points: usize,
+        rotation_rad: f64,
+        style: ShapeStyle,
+    ) -> Result<Self, PaintError> {
+        if !(3..=64).contains(&points)
+            || !outer_radius.is_finite()
+            || !inner_radius.is_finite()
+            || outer_radius <= 0.0
+            || inner_radius <= 0.0
+            || !rotation_rad.is_finite()
+        {
+            return Err(PaintError::Invalid);
+        }
+        let vertices: Vec<[f64; 2]> = (0..points * 2)
+            .map(|index| {
+                let radius = if index.is_multiple_of(2) {
+                    outer_radius
+                } else {
+                    inner_radius
+                };
+                let angle = rotation_rad + index as f64 * std::f64::consts::PI / points as f64;
+                [
+                    center[0] + angle.cos() * radius,
+                    center[1] + angle.sin() * radius,
+                ]
+            })
+            .collect();
+        let mut path = Self::from_polyline(id, &vertices, style.stroke, style.width)?;
+        path.close()?;
+        if let Some(fill) = style.fill {
+            path.set_fill(Some(fill))?;
+        }
+        Ok(path)
+    }
+
+    /// Convert a cubic segment back into a straight corner segment.
+    pub fn convert_cubic_to_line(&mut self, after_anchor: usize) -> Result<(), PaintError> {
+        let Some(VectorSegment::CubicTo { point, .. }) = self.segments.get(after_anchor).cloned()
+        else {
+            return Err(PaintError::Invalid);
+        };
+        let mut candidate = self.clone();
+        candidate.segments[after_anchor] = VectorSegment::LineTo { point };
+        candidate.validate()?;
+        *self = candidate;
+        Ok(())
+    }
+
+    /// Smooth an interior anchor by setting collinear incoming/outgoing handles.
+    pub fn smooth_anchor(&mut self, index: usize) -> Result<(), PaintError> {
+        let anchors = self.anchor_points();
+        if index == 0 || index + 1 >= anchors.len() {
+            return Err(PaintError::Invalid);
+        }
+        let previous = anchors[index - 1];
+        let current = anchors[index];
+        let next = anchors[index + 1];
+        let tangent = [(next[0] - previous[0]) / 6.0, (next[1] - previous[1]) / 6.0];
+        let mut candidate = self.clone();
+        if matches!(
+            candidate.segments.get(index - 1),
+            Some(VectorSegment::LineTo { .. })
+        ) {
+            candidate.convert_line_to_cubic(index - 1)?;
+        }
+        if matches!(
+            candidate.segments.get(index),
+            Some(VectorSegment::LineTo { .. })
+        ) {
+            candidate.convert_line_to_cubic(index)?;
+        }
+        if let Some(VectorSegment::CubicTo { control2, .. }) = candidate.segments.get_mut(index - 1)
+        {
+            *control2 = [current[0] - tangent[0], current[1] - tangent[1]];
+        }
+        if let Some(VectorSegment::CubicTo { control1, .. }) = candidate.segments.get_mut(index) {
+            *control1 = [current[0] + tangent[0], current[1] + tangent[1]];
+        }
+        candidate.validate()?;
+        *self = candidate;
+        Ok(())
+    }
+
+    /// Reverse path direction while preserving exact cubic geometry and closure.
+    pub fn reverse(&mut self) -> Result<(), PaintError> {
+        let closed = matches!(self.segments.last(), Some(VectorSegment::Close));
+        let draw_segments = if closed {
+            &self.segments[..self.segments.len() - 1]
+        } else {
+            &self.segments[..]
+        };
+        let mut current = self.start;
+        let mut reversed_edges = Vec::with_capacity(draw_segments.len());
+        for segment in draw_segments {
+            match segment.clone() {
+                VectorSegment::LineTo { point } => {
+                    reversed_edges.push((point, VectorSegment::LineTo { point: current }));
+                    current = point;
+                }
+                VectorSegment::CubicTo {
+                    control1,
+                    control2,
+                    point,
+                } => {
+                    reversed_edges.push((
+                        point,
+                        VectorSegment::CubicTo {
+                            control1: control2,
+                            control2: control1,
+                            point: current,
+                        },
+                    ));
+                    current = point;
+                }
+                VectorSegment::Close => return Err(PaintError::Invalid),
+            }
+        }
+        let mut candidate = self.clone();
+        candidate.start = current;
+        candidate.segments = reversed_edges
+            .into_iter()
+            .rev()
+            .map(|(_, seg)| seg)
+            .collect();
+        if closed {
+            candidate.segments.push(VectorSegment::Close);
+        }
+        candidate.validate()?;
+        *self = candidate;
+        Ok(())
+    }
+
+    /// Simplify a polyline path with Ramer–Douglas–Peucker within `tolerance` px.
+    pub fn simplify_polyline(&mut self, tolerance: f64) -> Result<(), PaintError> {
+        if !tolerance.is_finite() || tolerance <= 0.0 {
+            return Err(PaintError::Invalid);
+        }
+        let closed = matches!(self.segments.last(), Some(VectorSegment::Close));
+        let anchors = self.anchor_points();
+        let kept = rdp_simplify(&anchors, tolerance);
+        let min_points = if closed { 3 } else { 2 };
+        if kept.len() < min_points {
+            return Ok(());
+        }
+        let mut candidate = Self::from_polyline(self.id, &kept, self.stroke, self.width)?;
+        candidate.visible = self.visible;
+        if closed {
+            candidate.close()?;
+            if let Some(fill) = self.fill {
+                candidate.set_fill(Some(fill))?;
+            }
+        }
+        *self = candidate;
+        Ok(())
+    }
+}
+
+fn rdp_simplify(points: &[[f64; 2]], tolerance: f64) -> Vec<[f64; 2]> {
+    if points.len() <= 2 {
+        return points.to_vec();
+    }
+    let first = points[0];
+    let last = points[points.len() - 1];
+    let mut max_distance = 0.0;
+    let mut split_index = 0;
+    for (index, point) in points.iter().enumerate().take(points.len() - 1).skip(1) {
+        let distance = distance_to_segment(*point, first, last);
+        if distance > max_distance {
+            max_distance = distance;
+            split_index = index;
+        }
+    }
+    if max_distance > tolerance {
+        let mut left = rdp_simplify(&points[..=split_index], tolerance);
+        let right = rdp_simplify(&points[split_index..], tolerance);
+        left.pop();
+        left.extend(right);
+        left
+    } else {
+        vec![first, last]
+    }
+}
+
+/// Align a slice of editable vector paths to their collective bounding box.
+pub fn align_paths(paths: &mut [VectorPath], alignment: VectorAlignment) -> Result<(), PaintError> {
+    if paths.len() < 2 {
+        return Ok(());
+    }
+    let boxes: Vec<[f64; 4]> = paths.iter().map(VectorPath::bounds).collect();
+    let min_x = boxes.iter().map(|b| b[0]).fold(f64::INFINITY, f64::min);
+    let min_y = boxes.iter().map(|b| b[1]).fold(f64::INFINITY, f64::min);
+    let max_x = boxes.iter().map(|b| b[2]).fold(f64::NEG_INFINITY, f64::max);
+    let max_y = boxes.iter().map(|b| b[3]).fold(f64::NEG_INFINITY, f64::max);
+    let center_x = (min_x + max_x) * 0.5;
+    let center_y = (min_y + max_y) * 0.5;
+    for (path, bounds) in paths.iter_mut().zip(boxes) {
+        let delta = match alignment {
+            VectorAlignment::Left => [min_x - bounds[0], 0.0],
+            VectorAlignment::HorizontalCenter => [center_x - (bounds[0] + bounds[2]) * 0.5, 0.0],
+            VectorAlignment::Right => [max_x - bounds[2], 0.0],
+            VectorAlignment::Top => [0.0, min_y - bounds[1]],
+            VectorAlignment::VerticalCenter => [0.0, center_y - (bounds[1] + bounds[3]) * 0.5],
+            VectorAlignment::Bottom => [0.0, max_y - bounds[3]],
+        };
+        path.translate(delta)?;
+    }
+    Ok(())
+}
+
+/// Evenly distribute three or more vector paths along their centers.
+pub fn distribute_paths(
+    paths: &mut [VectorPath],
+    distribution: VectorDistribution,
+) -> Result<(), PaintError> {
+    if paths.len() < 3 {
+        return Ok(());
+    }
+    let axis = match distribution {
+        VectorDistribution::HorizontalCenters => 0,
+        VectorDistribution::VerticalCenters => 1,
+    };
+    let mut order: Vec<(usize, f64)> = paths
+        .iter()
+        .enumerate()
+        .map(|(index, path)| {
+            let b = path.bounds();
+            (index, (b[axis] + b[axis + 2]) * 0.5)
+        })
+        .collect();
+    order.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let first = order[0].1;
+    let last = order[order.len() - 1].1;
+    let step = (last - first) / (order.len() - 1) as f64;
+    for (slot, (path_index, current_center)) in order.into_iter().enumerate() {
+        let target = first + step * slot as f64;
+        let mut delta = [0.0, 0.0];
+        delta[axis] = target - current_center;
+        paths[path_index].translate(delta)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1002,5 +1409,60 @@ mod tests {
         tile.fill(0);
         rasterize_layer_tile(&layer, (0, 0), [16, 16], &mut tile);
         assert_eq!(pixel(&tile, 6, 2), &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn primitives_reverse_simplify_smooth_and_layout_helpers_preserve_valid_paths() {
+        let style = ShapeStyle {
+            stroke: [90, 40, 200, 255],
+            fill: Some([200, 120, 240, 180]),
+            width: 2.0,
+        };
+        let rect = VectorPath::from_rectangle(10, [10.0, 20.0, 70.0, 60.0], style).unwrap();
+        assert_eq!(rect.anchor_points().len(), 4);
+        assert!(contains_fill(&rect, [40.0, 40.0]));
+
+        let ellipse = VectorPath::from_ellipse(11, [100.0, 100.0], [30.0, 20.0], style).unwrap();
+        assert!(contains_fill(&ellipse, [100.0, 100.0]));
+        assert!(!contains_fill(&ellipse, [140.0, 100.0]));
+
+        let hex = VectorPath::from_regular_polygon(12, [50.0, 50.0], 25.0, 6, 0.0, style).unwrap();
+        assert_eq!(hex.anchor_points().len(), 6);
+        let star = VectorPath::from_star(13, [50.0, 50.0], 30.0, 12.0, 5, 0.0, style).unwrap();
+        assert_eq!(star.anchor_points().len(), 10);
+
+        let mut poly = VectorPath::from_polyline(
+            14,
+            &[[0.0, 0.0], [10.0, 0.2], [20.0, 0.0], [30.0, 15.0]],
+            [20, 30, 40, 255],
+            2.0,
+        )
+        .unwrap();
+        poly.simplify_polyline(0.5).unwrap();
+        assert_eq!(poly.anchor_points().len(), 3);
+
+        poly.smooth_anchor(1).unwrap();
+        assert!(poly.control_handle(1, VectorHandle::Incoming).is_some());
+        assert!(poly.control_handle(1, VectorHandle::Outgoing).is_some());
+
+        let before_anchors = poly.anchor_points();
+        poly.reverse().unwrap();
+        let mut expected_anchors = before_anchors;
+        expected_anchors.reverse();
+        assert_eq!(poly.anchor_points(), expected_anchors);
+
+        poly.convert_cubic_to_line(0).unwrap();
+        assert!(poly.control_handle(0, VectorHandle::Outgoing).is_none());
+
+        let mut group = vec![
+            VectorPath::from_rectangle(20, [0.0, 0.0, 20.0, 20.0], style).unwrap(),
+            VectorPath::from_rectangle(21, [30.0, 10.0, 50.0, 30.0], style).unwrap(),
+            VectorPath::from_rectangle(22, [100.0, 20.0, 120.0, 40.0], style).unwrap(),
+        ];
+        align_paths(&mut group, VectorAlignment::Top).unwrap();
+        assert!(group.iter().all(|p| (p.bounds()[1] - 0.0).abs() < 1e-9));
+        distribute_paths(&mut group, VectorDistribution::HorizontalCenters).unwrap();
+        let mid_bounds = group[1].bounds();
+        assert!(((mid_bounds[0] + mid_bounds[2]) * 0.5 - 60.0).abs() < 1e-9);
     }
 }
